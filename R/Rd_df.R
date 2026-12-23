@@ -27,7 +27,7 @@
 #' @export
 Rd_df <- function(x) {
   x <- as.package(x)
-  db <- tools::Rd_db(dir = x$path)
+  db <- read_Rd_db(x$path)
   # avoid OS-specific file sorting
   rd_names <- sort(names(db))
   db <- db[rd_names]
@@ -77,4 +77,35 @@ Rd_df <- function(x) {
     doctype = doctype %||% character(0L),
     stringsAsFactors = FALSE
   )
+}
+
+#' Read package Rd database with package root context
+#'
+#' Ensures build-stage Rd macros (such as `\packageTitle`) resolve
+#' `DESCRIPTION` relative to the target package directory rather than the
+#' caller's working directory.
+#'
+#' @param path Path to the package root directory
+#' @return A list of parsed Rd objects as returned by `tools::Rd_db`
+#' @noRd
+read_Rd_db <- function(path) {
+  path <- normalizePath(path, mustWork = TRUE)
+
+  old_macros_dir <- Sys.getenv("_R_RD_MACROS_PACKAGE_DIR_", unset = NA)
+  on.exit(
+    if (is.na(old_macros_dir)) {
+      Sys.unsetenv("_R_RD_MACROS_PACKAGE_DIR_")
+    } else {
+      Sys.setenv("_R_RD_MACROS_PACKAGE_DIR_" = old_macros_dir)
+    },
+    add = TRUE
+  )
+  Sys.setenv("_R_RD_MACROS_PACKAGE_DIR_" = path)
+
+  old_wd <- setwd(path)
+  if (!is.null(old_wd)) {
+    on.exit(setwd(old_wd), add = TRUE)
+  }
+
+  tools::Rd_db(dir = path)
 }

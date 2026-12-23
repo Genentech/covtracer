@@ -39,3 +39,58 @@ test_that("Rd_df properly identifies traceable objects", {
   expect_all_true(methods_aliases %in% rddf$alias)
   expect_all_true(rddf$is_traceable[rddf$alias %in% methods_aliases])
 })
+
+test_that("Rd_df resolves build-stage Rd macros outside package directory", {
+  pkg_dir <- tempfile("pkg_macros_")
+  other_dir <- tempfile("other_wd_")
+  dir.create(file.path(pkg_dir, "man"), recursive = TRUE)
+  dir.create(other_dir, recursive = TRUE)
+
+  old_wd <- setwd(other_dir)
+  old_env <- Sys.getenv("_R_RD_MACROS_PACKAGE_DIR_", unset = NA)
+  on.exit(
+    {
+      if (is.na(old_env)) {
+        Sys.unsetenv("_R_RD_MACROS_PACKAGE_DIR_")
+      } else {
+        Sys.setenv("_R_RD_MACROS_PACKAGE_DIR_" = old_env)
+      }
+      setwd(old_wd)
+      unlink(pkg_dir, recursive = TRUE)
+      unlink(other_dir, recursive = TRUE)
+    },
+    add = TRUE
+  )
+  Sys.setenv("_R_RD_MACROS_PACKAGE_DIR_" = other_dir)
+
+  writeLines(
+    c(
+      "Package: macrotestpkg",
+      "Title: Macro Test Title",
+      "Version: 0.1.0",
+      "Description: Macro test description."
+    ),
+    file.path(pkg_dir, "DESCRIPTION")
+  )
+  writeLines(
+    "exportPattern(\"^[[:alpha:]]+\")",
+    file.path(pkg_dir, "NAMESPACE")
+  )
+  writeLines(
+    c(
+      "\\name{macrotestpkg-package}",
+      "\\alias{macrotestpkg-package}",
+      "\\docType{package}",
+      "\\title{\\packageTitle{macrotestpkg}}",
+      "\\description{\\packageDescription{macrotestpkg}}"
+    ),
+    file.path(pkg_dir, "man", "macrotestpkg-package.Rd")
+  )
+
+  expect_silent(rddf <- Rd_df(pkg_dir))
+  expect_identical(rddf$alias, "macrotestpkg-package")
+  expect_identical(rddf$file, "macrotestpkg-package.Rd")
+  expect_identical(rddf$doctype, "package")
+  expect_identical(normalizePath(getwd()), normalizePath(other_dir))
+  expect_identical(Sys.getenv("_R_RD_MACROS_PACKAGE_DIR_"), other_dir)
+})
